@@ -136,7 +136,7 @@ In the channel's settings, Integrations > Webhooks > New Webhook; copy its URL i
 
 | Post | When |
 |---|---|
-| **New yard bird** | the first detection of a species never heard before, with its number on the yard list and its call: a video of its photo with the call painting across it in the bird's colour, as it does on a species page |
+| **New yard bird** | the first detection of a species never heard before, with its number on the yard list and its call: a short video banner, its photo fading into the call as it paints in the bird's colour, as on a species page |
 | **Back** | a species heard again after `BT_COMEBACK_DAYS` away, unless the station itself was off for `BT_OUTAGE_DAYS` or more in that time |
 | **Weekly report** | Monday 01:00, for the week before: totals against the week before that, a photo strip, every day as bars, the top ten, the early bird, night owl and most loyal visitor, new arrivals, and a spotlight. An empty week sends nothing |
 

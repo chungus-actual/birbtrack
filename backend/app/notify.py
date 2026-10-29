@@ -104,7 +104,8 @@ async def post(components: list, files: list[tuple[str, bytes, str]] = ()) -> bo
 # ---- a new yard bird / back after a long absence ----
 
 def detection_message(row: dict, kind: str, days_away: int | None = None, video: str | None = None) -> list:
-    """video: the name of an uploaded call video, which stands in for the photo and spectrogram."""
+    """video: the name of an uploaded call video, which carries the photo and stands in for the
+    thumbnail, gallery and spectrogram."""
     d = stats.detection(row["id"]) or {}
     common, slug = d.get("common", row["common"]), d.get("slug", db.slugify(row["common"]))
     has_photo = d.get("photo", False)
@@ -128,7 +129,7 @@ def detection_message(row: dict, kind: str, days_away: int | None = None, video:
         if row.get("clip"):
             media.append((url(f"/media/spectro/{row['id']}.png"), f"Spectrogram of the {common} call"))
     return [container(accent, [
-        section(lines, photo_url(slug, 320) if has_photo else None, common),
+        section(lines, photo_url(slug, 320) if has_photo and not video else None, common),
         gallery(media) if media else None,
         text(when + (f"\n-# {tail}" if tail else "")),
         buttons([("Listen", url(f"/d/{row['id']}")), (common, url(f"/bird/{slug}")), ("Today", url("/"))]),
@@ -179,7 +180,7 @@ async def detection_post(row: dict, kind: str, days_away: int | None = None) -> 
     """The post, with the call as a video when one can be made, else the photo and spectrogram."""
     name, files = None, []
     if row.get("clip"):
-        slug = db.slugify(row["common"])
+        slug = (await asyncio.to_thread(stats.card, row["sci"]))["slug"]
         video = await callvideo.make(row["id"], await images.photo(slug, row["sci"], 900))
         if video:
             name = f"{slug}-{row['id']}.mp4"

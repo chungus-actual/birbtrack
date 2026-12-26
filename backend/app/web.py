@@ -121,6 +121,7 @@ hub = Hub()
 @asynccontextmanager
 async def lifespan(app):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)   # its request lines carry the webhook token
     db.init()
     ranges.init()
     info.init()

@@ -2,8 +2,8 @@
 
 Messages use Discord's Components V2 layout (IS_COMPONENTS_V2, `?with_components=true`, which a
 plain channel webhook may use for non-interactive components and link buttons): a container with
-the bird's colors, sections with photo thumbnails, galleries of public photos and spectrograms,
-and link buttons into the public site. A new or returning bird's call comes as a video (callvideo)
+the bird's colors, sections with photo thumbnails, galleries of photos and spectrograms (uploaded
+with the post, not linked), and link buttons into the public site. A new or returning bird's call comes as a video (callvideo)
 that plays in the post. Posts in quiet hours go out silent. The `sent` table makes each post happen
 once, across restarts.
 """
@@ -11,6 +11,7 @@ once, across restarts.
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import date, datetime, timedelta
 
@@ -73,11 +74,70 @@ def photo_url(slug: str, size: int = 900) -> str:
     return url(f"/media/bird/{slug}-{size}.jpg")
 
 
+MAX_FILES = 10   # Discord's cap on attachments per message
+BIRD_RX = re.compile(r"/media/bird/([a-z0-9-]+)-(320|900)\.jpg$")
+SPECTRO_RX = re.compile(r"/media/spectro/(\d+)\.png$")
+
+
+async def local_file(link: str) -> tuple[str, bytes, str] | None:
+    """The upload standing in for one of our own media links, when the file is at hand."""
+    if not link.startswith(config.PUBLIC_URL + "/media/"):
+        return None
+    if m := BIRD_RX.search(link):
+        slug, size = m[1], int(m[2])
+        row = await asyncio.to_thread(lambda: db.conn().execute(
+            "SELECT sci FROM species WHERE slug = ?", (slug,)).fetchone())
+        path = await images.photo(slug, row[0], size) if row else None
+        mime = "image/jpeg"
+    elif m := SPECTRO_RX.search(link):
+        path, mime = config.DATA / "spectro" / f"{m[1]}.png", "image/png"
+    else:
+        return None
+    if not path or not path.exists():
+        return None
+    return link.rsplit("/", 1)[1], await asyncio.to_thread(path.read_bytes), mime
+
+
+async def attach_media(components: list, files: list) -> tuple[list, list]:
+    """Swap links to our own photos and spectrograms for uploads, so the post never depends on
+    Discord reaching the site when it goes out (Discord fetches linked media once, at send time,
+    and a miss stays broken)."""
+    files, names, swaps = list(files), {f[0] for f in files}, {}
+
+    async def walk(node):
+        if isinstance(node, list):
+            for n in node:
+                await walk(n)
+        elif isinstance(node, dict):
+            media = node.get("media")
+            if isinstance(media, dict) and isinstance(media.get("url"), str):
+                link = media["url"]
+                if link not in swaps and len(files) < MAX_FILES:
+                    f = await local_file(link)
+                    if f and f[0] not in names:
+                        files.append(f)
+                        names.add(f[0])
+                        swaps[link] = f"attachment://{f[0]}"
+                if link in swaps:
+                    media["url"] = swaps[link]
+            for k, v in node.items():
+                if k != "media":
+                    await walk(v)
+
+    components = json.loads(json.dumps(components))
+    await walk(components)
+    return components, files
+
+
 async def post(components: list, files: list[tuple[str, bytes, str]] = ()) -> bool:
     """files: (name, bytes, type) uploads, which components reach as attachment://name."""
     if not config.DISCORD_WEBHOOK:
         log.warning("no Discord webhook configured; not posting")
         return False
+    try:
+        components, files = await attach_media(components, files)
+    except Exception:
+        log.exception("attaching media; posting with links")
     flags = COMPONENTS_V2 | NO_EMBEDS | (SILENT if quiet(datetime.now(config.TZ)) else 0)
     payload = {"username": config.DISCORD_NAME, "flags": flags, "allowed_mentions": {"parse": []},
                "components": components}
